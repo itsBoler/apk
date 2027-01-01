@@ -9,12 +9,15 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      - run: unzip -o raylib-runner.zip && gradle assembleDebug && python3 plugin/pack.py && cp app/build/outputs/apk/debug/app-debug.apk out/raylib-runner.apk
+      - run: unzip -o raylib-runner.zip && gradle assembleDebug && sh mk-sdk.sh && python3 plugin/pack.py && cp app/build/outputs/apk/debug/app-debug.apk out/raylib-runner.apk
       - uses: actions/upload-artifact@v4
         with: { name: raylib-runner, path: out }
   tes:
+    needs: apk
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: raylib-runner, path: out }
       - uses: docker/setup-qemu-action@v3
-      - run: unzip -o raylib-runner.zip && docker run --rm --platform linux/arm64 -v "$PWD:/w" -w /w/test -e CI=1 alpine:3.21 sh ../rl.sh main.cpp
+      - run: unzip -o raylib-runner.zip && docker run --rm --platform linux/arm64 -v "$PWD:/w" -v "$PWD/out:/sdcard/Download" -w /w/test -e CI=1 alpine:3.21 sh ../rl.sh main.cpp
