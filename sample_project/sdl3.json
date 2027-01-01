@@ -1,0 +1,28 @@
+{
+  "name": "SDL3MultitouchDemo",
+  "entry": "SDL_main",
+  "cppStandard": "c++20",
+  "sources": [
+    "src"
+  ],
+  "includes": [
+    "src"
+  ],
+  "assets": "assets",
+  "shaders": "shaders",
+  "cxxFlags": [
+    "-O2",
+    "-Wall",
+    "-Wextra"
+  ],
+  "defines": [
+    "SDL_MAIN_USE_CALLBACKS=0"
+  ],
+  "links": [
+    "SDL3",
+    "android",
+    "log",
+    "vulkan",
+    "m"
+  ]
+}

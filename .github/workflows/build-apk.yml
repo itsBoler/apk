@@ -1,0 +1,87 @@
+name: Build SDL3 Runner APK & SDK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Cache SDL3 source (release-3.2.8)
+        id: cache-sdl
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/cpp/external/SDL
+          key: sdl3-release-3.2.8
+
+      - name: Clone SDL3 (release-3.2.8)
+        if: steps.cache-sdl.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p app/src/main/cpp/external
+          git clone --depth 1 --branch release-3.2.8 https://github.com/libsdl-org/SDL.git app/src/main/cpp/external/SDL
+
+      - name: Install Android NDK r27c & CMake
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1"
+
+      - name: Compile sample GLSL shaders to SPIR-V
+        run: |
+          GLSLC="$ANDROID_SDK_ROOT/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/glslc"
+          if [ -x "$GLSLC" ] && [ -d "sample_project/shaders" ]; then
+            mkdir -p app/src/main/assets/shaders
+            "$GLSLC" sample_project/shaders/quad.vert -o app/src/main/assets/shaders/quad.vert.spv
+            "$GLSLC" sample_project/shaders/quad.frag -o app/src/main/assets/shaders/quad.frag.spv
+            echo "Compiled SPIR-V shaders into app/src/main/assets/shaders/"
+          fi
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --stacktrace --no-daemon
+
+      - name: Package Acode SDL3 SDK (headers + libSDL3.so)
+        run: |
+          mkdir -p dist/sdk/include dist/sdk/lib/arm64-v8a
+          cp -r app/src/main/cpp/external/SDL/include/SDL3 dist/sdk/include/
+          if [ -d app/src/main/cpp/external/SDL/include/SDL3_main ]; then
+            cp -r app/src/main/cpp/external/SDL/include/SDL3_main dist/sdk/include/
+          fi
+          for ABI in arm64-v8a; do
+            mkdir -p "dist/sdk/lib/$ABI"
+            SDL_SO=$(find app/build -name "libSDL3.so" -path "*$ABI*" | head -n 1)
+            CPP_SO=$(find app/build -name "libc++_shared.so" -path "*$ABI*" | head -n 1)
+            if [ -n "$SDL_SO" ]; then cp "$SDL_SO" "dist/sdk/lib/$ABI/"; fi
+            if [ -n "$CPP_SO" ]; then cp "$CPP_SO" "dist/sdk/lib/$ABI/"; fi
+          done
+          tar -czf dist/acode-sdl3-sdk-arm64.tar.gz -C dist/sdk .
+          cp app/build/outputs/apk/debug/app-debug.apk dist/SDL3Runner-debug.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SDL3Runner-debug-apk
+          path: dist/SDL3Runner-debug.apk
+
+      - name: Upload Matching SDL3 SDK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: acode-sdl3-sdk-arm64
+          path: dist/acode-sdl3-sdk-arm64.tar.gz
+          # ABIs configured: arm64-v8a
